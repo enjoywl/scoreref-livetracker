@@ -6,6 +6,7 @@ import {
   THROW_CODES,
   vcBase,
 } from '~/data/vcMap';
+import { eventLabel, uiText, type Lang } from '~/i18n/translations';
 
 export interface TeamBreakStats {
   onTarget: number | null;
@@ -165,25 +166,25 @@ function row(
  * 第一页展示球队比分（只有卡片头部，无统计行），第二页展示当前用到的全部统计；
  * 后续新增的其他信息再作为新的 slide 追加，多页时自动轮播。无数据的行/页直接跳过。
  */
-export function buildBreakSlides(stats: BreakStatsData): BreakSlide[] {
+export function buildBreakSlides(stats: BreakStatsData, lang: Lang): BreakSlide[] {
   const { home, away } = stats;
   const statsRows = [
-    row('总射门', home.shots, away.shots),
-    row('射正', home.onTarget, away.onTarget),
-    row('射偏', home.offTarget, away.offTarget),
-    row('控球率', home.possession, away.possession, '%'),
-    row('进攻', home.attacks, away.attacks),
-    row('危险进攻', home.dangerous, away.dangerous),
-    row('角球', home.corners, away.corners),
-    row('任意球', home.freeKicks, away.freeKicks),
-    row('界外球', home.throwIns, away.throwIns),
-    row('黄牌', home.yellow, away.yellow),
-    row('红牌', home.red, away.red),
+    row(uiText(lang, 'totalShots'), home.shots, away.shots),
+    row(eventLabel(lang, 'shotOnTarget'), home.onTarget, away.onTarget),
+    row(eventLabel(lang, 'shotOffGoal'), home.offTarget, away.offTarget),
+    row(eventLabel(lang, 'possession'), home.possession, away.possession, '%'),
+    row(eventLabel(lang, 'attack'), home.attacks, away.attacks),
+    row(eventLabel(lang, 'dangerousAttack'), home.dangerous, away.dangerous),
+    row(eventLabel(lang, 'corner'), home.corners, away.corners),
+    row(eventLabel(lang, 'freeKick'), home.freeKicks, away.freeKicks),
+    row(eventLabel(lang, 'throwIn'), home.throwIns, away.throwIns),
+    row(eventLabel(lang, 'yellowCard'), home.yellow, away.yellow),
+    row(eventLabel(lang, 'redCard'), home.red, away.red),
   ].filter((r) => r.home != null || r.away != null);
 
-  const slides: BreakSlide[] = [{ key: 'score', title: '比分', rows: [] }];
+  const slides: BreakSlide[] = [{ key: 'score', title: uiText(lang, 'scoreTitle'), rows: [] }];
   if (statsRows.length > 0) {
-    slides.push({ key: 'stats', title: '比赛统计', rows: statsRows });
+    slides.push({ key: 'stats', title: uiText(lang, 'matchStatsTitle'), rows: statsRows });
   }
   return slides;
 }

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { useParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { LiveTracker, type MatchState, type RawEvent } from '~/engine/LiveTracker';
 import { WebSocketClient } from '~/engine/WebSocketClient';
 import {
@@ -14,11 +14,13 @@ import {
 import { getWsUrl } from '~/lib/ws';
 import FieldView from '~/components/FieldView';
 import Loading from '~/components/Loading';
+import { normalizeLang, uiText, type Lang } from '~/i18n/translations';
 
-export function meta() {
+export function meta({ location }: { location: { search: string } }) {
+  const lang = normalizeLang(new URLSearchParams(location.search).get('lang'));
   return [
-    { title: 'Live Tracker — Football Match' },
-    { name: 'description', content: 'Real-time football match live tracking' },
+    { title: uiText(lang, 'metaTitle') },
+    { name: 'description', content: uiText(lang, 'metaTitle') },
   ];
 }
 
@@ -86,8 +88,10 @@ function applyMatchInfo(tracker: LiveTracker, match: ApiMatchInfo): void {
   const homeScore = match.homeScore?.current ?? 0;
   const awayScore = match.awayScore?.current ?? 0;
   tracker.applyDisplayMeta({
-    team1: match.homeTeam?.name || match.homeTeam?.shortName || '',
-    team2: match.awayTeam?.name || match.awayTeam?.shortName || '',
+    // Match centre product rule: every surface except the team detail page
+    // labels teams by shortName (the animation board is a tight layout).
+    team1: match.homeTeam?.shortName || match.homeTeam?.name || '',
+    team2: match.awayTeam?.shortName || match.awayTeam?.name || '',
     team1Id: match.homeTeam?.id != null ? String(match.homeTeam.id) : undefined,
     team2Id: match.awayTeam?.id != null ? String(match.awayTeam.id) : undefined,
     team1Color: match.homeTeam?.teamColors?.primary,
@@ -101,27 +105,23 @@ function applyMatchInfo(tracker: LiveTracker, match: ApiMatchInfo): void {
 }
 
 /** Centred in the animation area whenever the match has no live feed. */
-function trackingNotice(match: ApiMatchInfo | null): { title: string; detail: string } {
+function trackingNotice(match: ApiMatchInfo | null, lang: Lang): { title: string; detail: string } {
+  const title = uiText(lang, 'noTrackingTitle');
   if (match && isMatchNotStarted(match)) {
-    return {
-      title: 'No tracking data',
-      detail: 'Tracking data will appear here after kick-off.',
-    };
+    return { title, detail: uiText(lang, 'noTrackingDetailScheduled') };
   }
   if (match && isMatchFinished(match)) {
-    return {
-      title: 'No tracking data',
-      detail: 'This match has finished, so there is no live tracking feed.',
-    };
+    return { title, detail: uiText(lang, 'noTrackingDetailFinished') };
   }
-  return {
-    title: 'No tracking data',
-    detail: 'This match has no live tracking feed. Showing match information only.',
-  };
+  return { title, detail: uiText(lang, 'noTrackingDetailGeneric') };
 }
 
 export default function LiveTrackerRoute() {
   const { matchId } = useParams();
+  const [searchParams] = useSearchParams();
+  // The parent site frames this page with `?lang=<locale>`; keep every label
+  // (events, notices, stats) in that locale instead of the old zh/en mix.
+  const lang = normalizeLang(searchParams.get('lang'));
   const trackerRef = useRef<LiveTracker | null>(null);
   const wsClientRef = useRef<WebSocketClient | null>(null);
   const [state, setState] = useState<MatchState>(INITIAL_STATE);
@@ -134,7 +134,7 @@ export default function LiveTrackerRoute() {
   const queueDest = '/user/queue/live-tracker';
 
   if (!trackerRef.current) {
-    trackerRef.current = new LiveTracker([], setState, { mode: 'live' });
+    trackerRef.current = new LiveTracker([], setState, { mode: 'live', lang });
   }
 
   useEffect(() => {
@@ -208,7 +208,7 @@ export default function LiveTrackerRoute() {
     };
 
     void (async () => {
-      const result = await fetchMatchInfo(matchId, infoAbort.signal);
+      const result = await fetchMatchInfo(matchId, infoAbort.signal, lang);
       if (cancelled) return;
 
       if (result.kind === 'not-found') {
@@ -254,8 +254,8 @@ export default function LiveTrackerRoute() {
     return (
       <div className="screen-message">
         <div className="screen-message-icon" aria-hidden="true">?</div>
-        <h1>Match not found</h1>
-        <p>Match {matchId ?? ''} doesn&apos;t exist or is no longer available.</p>
+        <h1>{uiText(lang, 'matchNotFoundTitle')}</h1>
+        <p>{uiText(lang, 'matchNotFoundDetail', { id: matchId ?? '' })}</p>
       </div>
     );
   }
@@ -264,13 +264,13 @@ export default function LiveTrackerRoute() {
     return (
       <div className="screen-message">
         <div className="screen-message-icon" aria-hidden="true">!</div>
-        <h1>Live feed unavailable</h1>
-        <p>We couldn&apos;t connect to match {matchId}. Check the channel and try again.</p>
+        <h1>{uiText(lang, 'feedErrorTitle')}</h1>
+        <p>{uiText(lang, 'feedErrorDetail', { id: matchId ?? '' })}</p>
       </div>
     );
   }
 
-  const notice = phase === 'no-tracker' ? trackingNotice(matchInfo) : null;
+  const notice = phase === 'no-tracker' ? trackingNotice(matchInfo, lang) : null;
   // Finished / scheduled / postponed / cancelled matches never play field
   // animations, even if the feed still delivers events for them.
   const staticView =
@@ -281,6 +281,7 @@ export default function LiveTrackerRoute() {
       <FieldView
         tracker={T}
         state={state}
+        lang={lang}
         staticView={staticView}
         notice={
           notice && (
@@ -295,8 +296,8 @@ export default function LiveTrackerRoute() {
       {(phase === 'loading' || phase === 'connecting') && (
         <Loading
           overlay
-          label={phase === 'loading' ? 'Loading match' : 'Connecting to live feed'}
-          detail={`Match ${matchId ?? ''}`}
+          label={phase === 'loading' ? uiText(lang, 'loadingMatch') : uiText(lang, 'connecting')}
+          detail={`${matchId ?? ''}`}
         />
       )}
     </div>

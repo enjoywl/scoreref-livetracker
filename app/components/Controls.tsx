@@ -1,5 +1,6 @@
 import type { LiveTracker, MatchState } from '~/engine/LiveTracker';
 import { formatClock } from '~/lib/time';
+import { uiText, type Lang } from '~/i18n/translations';
 
 const SPEEDS = [1, 5, 10, 50, 100];
 const SEEK_STEP_MS = 5000;
@@ -32,9 +33,10 @@ function RestartIcon() {
 interface ControlsProps {
   state: MatchState;
   tracker: LiveTracker;
+  lang: Lang;
 }
 
-export default function Controls({ state, tracker }: ControlsProps) {
+export default function Controls({ state, tracker, lang }: ControlsProps) {
   const { playing, speed } = state;
 
   const seekBy = (delta: number) => {
@@ -48,8 +50,8 @@ export default function Controls({ state, tracker }: ControlsProps) {
           type="button"
           className="icon-btn"
           onClick={() => tracker.seek(0)}
-          title="Restart (Home)"
-          aria-label="Restart replay"
+          title={uiText(lang, 'restartReplay')}
+          aria-label={uiText(lang, 'restartReplay')}
         >
           <RestartIcon />
         </button>
@@ -57,8 +59,8 @@ export default function Controls({ state, tracker }: ControlsProps) {
           type="button"
           className="icon-btn skip-btn"
           onClick={() => seekBy(-SEEK_STEP_MS)}
-          title="Back 5 seconds (←)"
-          aria-label="Back 5 seconds"
+          title={uiText(lang, 'back5')}
+          aria-label={uiText(lang, 'back5')}
         >
           −5s
         </button>
@@ -66,8 +68,8 @@ export default function Controls({ state, tracker }: ControlsProps) {
           type="button"
           className="play-btn"
           onClick={() => tracker.toggle()}
-          title={playing ? 'Pause (Space)' : 'Play (Space)'}
-          aria-label={playing ? 'Pause' : 'Play'}
+          title={playing ? uiText(lang, 'pause') : uiText(lang, 'play')}
+          aria-label={playing ? uiText(lang, 'pause') : uiText(lang, 'play')}
         >
           {playing ? <PauseIcon /> : <PlayIcon />}
         </button>
@@ -75,8 +77,8 @@ export default function Controls({ state, tracker }: ControlsProps) {
           type="button"
           className="icon-btn skip-btn"
           onClick={() => seekBy(SEEK_STEP_MS)}
-          title="Forward 5 seconds (→)"
-          aria-label="Forward 5 seconds"
+          title={uiText(lang, 'forward5')}
+          aria-label={uiText(lang, 'forward5')}
         >
           +5s
         </button>
@@ -85,8 +87,8 @@ export default function Controls({ state, tracker }: ControlsProps) {
       <span className="control-divider" aria-hidden="true" />
 
       <div className="speed-group">
-        <span className="control-label">Speed</span>
-        <div className="segmented" role="group" aria-label="Playback speed">
+        <span className="control-label">{uiText(lang, 'speed')}</span>
+        <div className="segmented" role="group" aria-label={uiText(lang, 'playbackSpeed')}>
           {SPEEDS.map((s) => (
             <button
               key={s}
@@ -105,24 +107,24 @@ export default function Controls({ state, tracker }: ControlsProps) {
 
       <div className="shortcut-hint" aria-hidden="true">
         <kbd className="kbd">Space</kbd>
-        <span>play</span>
+        <span>{uiText(lang, 'playHint')}</span>
         <span className="hint-sep">·</span>
         <kbd className="kbd">←</kbd>
         <kbd className="kbd">→</kbd>
-        <span>seek 5s</span>
+        <span>{uiText(lang, 'seekHint')}</span>
       </div>
 
       <div className="stat-bar">
         <div className="stat">
-          <span className="stat-label">Tracked</span>
+          <span className="stat-label">{uiText(lang, 'tracked')}</span>
           <span className="stat-value">{tracker.trackPts.length}</span>
         </div>
         <div className="stat">
-          <span className="stat-label">Events</span>
+          <span className="stat-label">{uiText(lang, 'events')}</span>
           <span className="stat-value">{tracker.events.length}</span>
         </div>
         <div className="stat">
-          <span className="stat-label">Duration</span>
+          <span className="stat-label">{uiText(lang, 'duration')}</span>
           <span className="stat-value">{formatClock(tracker.totalMs)}</span>
         </div>
       </div>

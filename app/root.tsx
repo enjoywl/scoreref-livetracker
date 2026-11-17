@@ -10,6 +10,7 @@ import {
 
 import type { Route } from "./+types/root";
 import SiteFooter from "./components/SiteFooter";
+import { isRtlLang, normalizeLang } from "./i18n/translations";
 import "./app.css";
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -17,10 +18,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
 	// links (home / event demo / kit preview) do not belong inside the pitch
 	// card. The parent adds `?embed=1`; everything else keeps the site chrome.
 	const location = useLocation();
-	const isEmbedded = new URLSearchParams(location.search).get("embed") === "1";
+	const params = new URLSearchParams(location.search);
+	const isEmbedded = params.get("embed") === "1";
+	// The parent passes the site locale in `?lang=`; mirror it on <html> so
+	// font selection, hyphenation and assistive tech follow the embed.
+	const lang = normalizeLang(params.get("lang"));
 
 	return (
-		<html lang="en">
+		<html lang={lang} dir={isRtlLang(lang) ? "rtl" : "ltr"}>
 			<head>
 				<meta charSet="utf-8" />
 				<meta name="viewport" content="width=device-width, initial-scale=1" />

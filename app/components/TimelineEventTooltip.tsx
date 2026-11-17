@@ -1,9 +1,11 @@
 import type { LiveTracker, ProcessedEvent } from '~/engine/LiveTracker';
+import { eventText, uiText, type Lang } from '~/i18n/translations';
 
 interface TimelineEventTooltipProps {
   ev: ProcessedEvent | null;
   leftFrac: number;
   tracker: LiveTracker;
+  lang: Lang;
 }
 
 function eventSide(ev: ProcessedEvent): 'home' | 'away' | 'neutral' {
@@ -12,12 +14,16 @@ function eventSide(ev: ProcessedEvent): 'home' | 'away' | 'neutral' {
   return 'neutral';
 }
 
-export default function TimelineEventTooltip({ ev, leftFrac, tracker }: TimelineEventTooltipProps) {
+export default function TimelineEventTooltip({ ev, leftFrac, tracker, lang }: TimelineEventTooltipProps) {
   if (!ev) return null;
 
   const side = eventSide(ev);
   const teamName =
-    side === 'home' ? tracker.team1 || 'Home' : side === 'away' ? tracker.team2 || 'Away' : '';
+    side === 'home'
+      ? tracker.team1 || uiText(lang, 'home')
+      : side === 'away'
+        ? tracker.team2 || uiText(lang, 'away')
+        : '';
 
   return (
     <div
@@ -31,7 +37,7 @@ export default function TimelineEventTooltip({ ev, leftFrac, tracker }: Timeline
           <span className="tl-tooltip-icon" aria-hidden="true">
             {ev.info.icon}
           </span>
-          <span>{ev.info.zh || ev.info.en}</span>
+          <span>{eventText(lang, ev.info)}</span>
         </div>
         {ev.tm && <div className="tl-tooltip-minute">{ev.tm}&apos;</div>}
         {/* PG sits on its own row at the bottom. */}

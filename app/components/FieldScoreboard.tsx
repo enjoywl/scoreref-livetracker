@@ -4,10 +4,12 @@ import { vcBase, POSS_CODES } from '~/data/vcMap';
 import { LiveTracker as LiveTrackerClass } from '~/engine/LiveTracker';
 import EntityImage from './EntityImage';
 import KitIcon from './KitIcon';
+import { uiText, type Lang } from '~/i18n/translations';
 
 interface FieldScoreboardProps {
   tracker: LiveTracker;
   state: MatchState;
+  lang: Lang;
 }
 
 interface TeamStats {
@@ -74,9 +76,12 @@ function computeStats(events: LiveTracker['events'], totalMs: number, team: 'hom
   return stats;
 }
 
-export default function FieldScoreboard({ tracker, state }: FieldScoreboardProps) {
-  const homeName = tracker.team1 || 'Home';
-  const awayName = tracker.team2 || 'Away';
+export default function FieldScoreboard({ tracker, state, lang }: FieldScoreboardProps) {
+  const homeName = tracker.team1 || uiText(lang, 'home');
+  const awayName = tracker.team2 || uiText(lang, 'away');
+  const yellowTitle = uiText(lang, 'yellowCardsTitle');
+  const redTitle = uiText(lang, 'redCardsTitle');
+  const cornersTitle = uiText(lang, 'cornersTitle');
   const homeColor = tracker.team1Color || 'var(--home)';
   const awayColor = tracker.team2Color || 'var(--away)';
   const totalMs = state.totalMs || tracker.totalMs;
@@ -98,9 +103,9 @@ export default function FieldScoreboard({ tracker, state }: FieldScoreboardProps
             <EntityImage type="team" id={tracker.team1Id} alt={homeName} className="fs-crest" fallbackColor={homeColor} />
             <span className="fs-team-name">{homeName}</span>
             <div className="fs-mini-stats">
-              <span title="Yellow cards"><i className="card-icon card-yellow" /> {home.yellow}</span>
-              <span title="Red cards"><i className="card-icon card-red" /> {home.red}</span>
-              <span title="Corners">🚩 {home.corners}</span>
+              <span title={yellowTitle}><i className="card-icon card-yellow" /> {home.yellow}</span>
+              <span title={redTitle}><i className="card-icon card-red" /> {home.red}</span>
+              <span title={cornersTitle}>🚩 {home.corners}</span>
             </div>
           </div>
 
@@ -126,9 +131,9 @@ export default function FieldScoreboard({ tracker, state }: FieldScoreboardProps
           <div className="fs-side fs-away" style={{ ['--team-color' as string]: awayColor }}>
             <span className="fs-team-name">{awayName}</span>
             <div className="fs-mini-stats">
-              <span title="Yellow cards"><i className="card-icon card-yellow" /> {away.yellow}</span>
-              <span title="Red cards"><i className="card-icon card-red" /> {away.red}</span>
-              <span title="Corners">🚩 {away.corners}</span>
+              <span title={yellowTitle}><i className="card-icon card-yellow" /> {away.yellow}</span>
+              <span title={redTitle}><i className="card-icon card-red" /> {away.red}</span>
+              <span title={cornersTitle}>🚩 {away.corners}</span>
             </div>
             <EntityImage type="team" id={tracker.team2Id} alt={awayName} className="fs-crest" fallbackColor={awayColor} />
           </div>

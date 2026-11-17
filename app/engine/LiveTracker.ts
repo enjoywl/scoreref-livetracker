@@ -1,6 +1,7 @@
 import { xyPos, xyView, viewToXY, INNER_SCALE, CENTER_FIELD, CENTER_TOP, CENTER_BOTTOM, CORNER_TL, CORNER_TR, CORNER_BL, CORNER_BR, GOAL_LEFT, GOAL_RIGHT, POST_LEFT_FAR, POST_LEFT_NEAR, POST_RIGHT_FAR, POST_RIGHT_NEAR, easeIn, easeOut, FIELD_TOP, FIELD_BOTTOM, FIELD_LEFT_TOP, FIELD_RIGHT_TOP, FIELD_LEFT_BOTTOM, FIELD_RIGHT_BOTTOM, type PositionPoint } from '../data/coords';
 import { vcInfo, POSS_CODES, vcBase, type VCEntry } from '../data/vcMap';
 import { FAN_COLORS, FAN_WAVE_COLORS } from '../data/fanColors';
+import { eventText, normalizeLang, type Lang } from '../i18n/translations';
 
 // =============================================================================
 // LiveTracker — 足球比赛实时动画引擎
@@ -182,6 +183,8 @@ export interface KitColors {
 
 export interface EngineOptions {
   mode?: 'replay' | 'live';
+  /** Embed language (`?lang=`); event tooltips are rendered in this locale. */
+  lang?: string;
 }
 
 /** Static match metadata used when the match exists but has no live feed.
@@ -507,6 +510,8 @@ export class LiveTracker {
   // ---- 内部 ----
   _cum: number;
   _mode: 'replay' | 'live';
+  /** Locale used for rendered event labels. */
+  lang: Lang;
   // 上一个已处理事件索引（live 模式用，避免重复 fire）
   _liveLastIdx: number;
   /** live：定位球 VC 已到、位置帧未到，暂缓播放的事件（等紧随其后的 XY 消息或超时） */
@@ -598,6 +603,7 @@ export class LiveTracker {
 
     this._cum = 0;
     this._mode = options.mode || 'replay';
+    this.lang = normalizeLang(options.lang);
     this._liveLastIdx = -1;
 
     this._process(rawEvents);
@@ -3657,7 +3663,7 @@ export class LiveTracker {
     this.activeTooltip = {
       x: pos.x, y: pos.y,
       icon: ev.info.icon || '',
-      text: ev.info.en,
+      text: eventText(this.lang, ev.info),
       player: [ev.pg, ev.pd].filter(Boolean).join(' — '),
       team: ev.team || 'neutral',
       minute,

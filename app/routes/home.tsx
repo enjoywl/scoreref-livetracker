@@ -1,9 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
+import { useSearchParams } from 'react-router';
 import { LiveTracker, type MatchState } from '~/engine/LiveTracker';
 import FieldView from '~/components/FieldView';
 import Timeline from '~/components/Timeline';
 import Controls from '~/components/Controls';
 import Loading from '~/components/Loading';
+import { normalizeLang } from '~/i18n/translations';
 
 export function meta() {
   return [
@@ -21,6 +23,8 @@ const INITIAL_STATE: MatchState = {
 };
 
 export default function Home() {
+  const [searchParams] = useSearchParams();
+  const lang = normalizeLang(searchParams.get('lang'));
   const trackerRef = useRef<LiveTracker | null>(null);
   const [state, setState] = useState<MatchState>(INITIAL_STATE);
   const [loading, setLoading] = useState(true);
@@ -37,7 +41,7 @@ export default function Home() {
           setLoading(false);
           return;
         }
-        const t = new LiveTracker(events, setState);
+        const t = new LiveTracker(events, setState, { lang });
         trackerRef.current = t;
         setLoading(false);
         t.seek(0);
@@ -100,9 +104,9 @@ export default function Home() {
 
   return (
     <div className="app">
-      <FieldView tracker={T} state={state} />
-      <Timeline events={T.events} totalMs={state.totalMs || T.totalMs} t={state.t} tracker={T} />
-      <Controls state={state} tracker={T} />
+      <FieldView tracker={T} state={state} lang={lang} />
+      <Timeline events={T.events} totalMs={state.totalMs || T.totalMs} t={state.t} tracker={T} lang={lang} />
+      <Controls state={state} tracker={T} lang={lang} />
     </div>
   );
 }

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { LiveTracker, type MatchState, type RawEvent } from '~/engine/LiveTracker';
 import { VC, type VCEntry } from '~/data/vcMap';
 import FieldView from '~/components/FieldView';
+import { normalizeLang } from '~/i18n/translations';
 
 type Team = 'home' | 'away';
 
@@ -169,6 +171,8 @@ export function meta() {
 }
 
 export default function EventDemo() {
+  const [searchParams] = useSearchParams();
+  const lang = normalizeLang(searchParams.get('lang'));
   const [state, setState] = useState<MatchState>(INITIAL_STATE);
   const [runId, setRunId] = useState(0);
   const [selectedBase, setSelectedBase] = useState(1007);
@@ -178,8 +182,8 @@ export default function EventDemo() {
   const activeItemRef = useRef<HTMLButtonElement | null>(null);
 
   const tracker = useMemo(
-    () => new LiveTracker([], setState, { mode: 'live' }),
-    [runId],
+    () => new LiveTracker([], setState, { mode: 'live', lang }),
+    [runId, lang],
   );
 
   const entry = EVENTS.find((e) => e.base === selectedBase) ?? EVENTS[0];
@@ -347,7 +351,7 @@ export default function EventDemo() {
         </div>
 
         <div className="ed-stage">
-          <FieldView key={runId} tracker={tracker} state={state} />
+          <FieldView key={runId} tracker={tracker} state={state} lang={lang} />
         </div>
 
         <p className="ed-hint">{hint || 'XY / PG 均已提供。'}</p>

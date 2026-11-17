@@ -7,10 +7,13 @@ import BreakStatsOverlay from './BreakStatsOverlay';
 import EntityImage from './EntityImage';
 import FieldScoreboard from './FieldScoreboard';
 import PitchBoards, { PitchCornerFlags } from './PitchBoards';
+import { eventText, uiText, type EventKey, type Lang } from '~/i18n/translations';
 
 interface FieldViewProps {
   tracker: LiveTracker;
   state: MatchState;
+  /** Embed language; all fallback labels and event names use it. */
+  lang: Lang;
   /** Optional banner rendered over the pitch (e.g. "no tracking data"). */
   notice?: ReactNode;
   /** No live feed: hide the pitch/animation layers and keep only the score
@@ -24,20 +27,21 @@ type Side = 'home' | 'away' | 'neutral';
 // 否则会被边缘 Caddy 路由到主站根路径而 404。
 const BASE = import.meta.env.BASE_URL;
 
-/** Result close-up art shown above the centred tooltip. */
+/** Result close-up art shown above the centred tooltip; alt text follows the
+ *  embed language through the shared event dictionary. */
 const CLOSEUP_ART = {
-  shot_on: { src: `${BASE}resource/shot_in.svg`, alt: '射正' },
-  shot_off: { src: `${BASE}resource/shot_out.svg`, alt: '射偏' },
-  penalty: { src: `${BASE}resource/penalty.svg`, alt: '点球' },
-  penalty_goal: { src: `${BASE}resource/penalty_goal.svg`, alt: '点球命中' },
-  penalty_miss: { src: `${BASE}resource/penalty_miss.svg`, alt: '点球射失' },
-  penalty_period: { src: `${BASE}resource/penalty_period.svg`, alt: '点球大战' },
-  yellow_card: { src: `${BASE}resource/yellow_card.svg`, alt: '黄牌' },
-  red_card: { src: `${BASE}resource/red_card.svg`, alt: '红牌' },
-  injury: { src: `${BASE}resource/injury.svg`, alt: '伤病' },
-  var: { src: `${BASE}resource/var.svg`, alt: 'VAR' },
-  substitution: { src: `${BASE}resource/substition.svg`, alt: '换人' },
-} as const;
+  shot_on: { src: `${BASE}resource/shot_in.svg`, altKey: 'shotOnTarget' },
+  shot_off: { src: `${BASE}resource/shot_out.svg`, altKey: 'shotOffGoal' },
+  penalty: { src: `${BASE}resource/penalty.svg`, altKey: 'penalty' },
+  penalty_goal: { src: `${BASE}resource/penalty_goal.svg`, altKey: 'penaltyScored' },
+  penalty_miss: { src: `${BASE}resource/penalty_miss.svg`, altKey: 'penaltyMissed' },
+  penalty_period: { src: `${BASE}resource/penalty_period.svg`, altKey: 'penaltyShootout' },
+  yellow_card: { src: `${BASE}resource/yellow_card.svg`, altKey: 'yellowCard' },
+  red_card: { src: `${BASE}resource/red_card.svg`, altKey: 'redCard' },
+  injury: { src: `${BASE}resource/injury.svg`, altKey: 'injury' },
+  var: { src: `${BASE}resource/var.svg`, altKey: 'var' },
+  substitution: { src: `${BASE}resource/substition.svg`, altKey: 'substitution' },
+} as const satisfies Record<string, { src: string; altKey: EventKey }>;
 
 /** VAR 的 "VAR" 和点球大战的 "VS" 是文字图形，水平镜像后会反向；
  *  这两者本身也不表达左右方向，保持正向显示。 */
@@ -48,13 +52,7 @@ const UPRIGHT_ART: ReadonlySet<NonNullable<MatchState['closeupArt']>> = new Set(
 
 type DisplayTooltip = TooltipData & { side: Side };
 
-/** Event labels sometimes carry a "Home "/"Away " prefix; the team row already
- *  shows it, so strip the prefix from the event line. */
-function stripSidePrefix(text: string): string {
-  return text.replace(/^(Home|Away)\s+/i, '');
-}
-
-export default function FieldView({ tracker, state, notice, staticView }: FieldViewProps) {
+export default function FieldView({ tracker, state, lang, notice, staticView }: FieldViewProps) {
   const refs = useRef<Record<string, SVGElement | null>>({});
   const tipRef = useRef<HTMLDivElement>(null);
   // Measured half-width of the anchored card as a % of the pitch stage, used to
@@ -106,10 +104,14 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
     const side: Side = tt.team === 'home' || tt.team === 'away' ? tt.team : 'neutral';
     tooltip = {
       ...tt,
-      text: stripSidePrefix(tt.text || ''),
+      text: tt.text || '',
       // 点球大战的 PG 是各轮比分，不是球员名，卡片里不显示
       player: LiveTracker._parseShootoutPG(tt.player || '') ? '' : tt.player,
-      team: side === 'home' ? (tracker.team1 || 'Home') : side === 'away' ? (tracker.team2 || 'Away') : '',
+      team: side === 'home'
+        ? (tracker.team1 || uiText(lang, 'home'))
+        : side === 'away'
+          ? (tracker.team2 || uiText(lang, 'away'))
+          : '',
       // 点球大战不显示比赛时间
       minute: state.shootout ? '' : tt.minute,
       side,
@@ -127,10 +129,14 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
     tooltip = {
       x: 0, y: 0,
       icon: vc.info.icon || '',
-      text: stripSidePrefix(vc.info.en),
+      text: eventText(lang, vc.info),
       // 点球大战的 PG 是各轮比分，不是球员名，卡片里不显示
       player: LiveTracker._parseShootoutPG(rawPg) ? '' : rawPg,
-      team: side === 'home' ? (tracker.team1 || 'Home') : side === 'away' ? (tracker.team2 || 'Away') : '',
+      team: side === 'home'
+        ? (tracker.team1 || uiText(lang, 'home'))
+        : side === 'away'
+          ? (tracker.team2 || uiText(lang, 'away'))
+          : '',
       minute: state.shootout
         ? ''
         : LiveTracker.isMotionEvent(vc.vc)
@@ -166,12 +172,15 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
       ? {
           left: `${clampedLeftPct}%`,
           top: `${anchor.py}%`,
-          transform: 'translate(-50%, calc(-100% - 0.5em))',
+          // Clear the ball, not just the anchor point: the ball sprite renders
+          // ~1em above its anchor and is ~1.7em wide at the current scale, so
+          // a 0.5em gap left the card sitting on top of it.
+          transform: 'translate(-50%, calc(-100% - 2em))',
         }
       : {
           left: `${anchor.px}%`,
           top: `${anchor.py}%`,
-          transform: `translate(${anchor.px < 50 ? '0.5em' : 'calc(-100% - 0.5em)'}, calc(-100% - 0.5em))`,
+          transform: `translate(${anchor.px < 50 ? '0.9em' : 'calc(-100% - 0.9em)'}, calc(-100% - 2em))`,
         }
     : undefined;
   // Static result close-up (射正/射偏/点球命中/射失).
@@ -199,7 +208,13 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
               'shootout-mark' +
               (mark === '1' ? ' is-goal' : mark === '0' ? ' is-miss' : ' is-empty')
             }
-            aria-label={mark === '1' ? '得分' : mark === '0' ? '射失' : '未罚'}
+            aria-label={
+              mark === '1'
+                ? uiText(lang, 'scored')
+                : mark === '0'
+                  ? uiText(lang, 'missed')
+                  : uiText(lang, 'notTaken')
+            }
           >
             {mark === '1' ? '✓' : mark === '0' ? '✕' : ''}
           </span>
@@ -422,7 +437,9 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
               </g>
               <g className="ball-spin">
                 <circle ref={setRef('ballGlow')} cx="0" cy="0" r="24" fill="url(#ballGlowH)" opacity="0" />
-                <use href="#footballIcon" transform="scale(0.055)" />
+                {/* 0.055 was too small to read on an embedded stage; 0.09
+                    matches the trail dots and player markers at a glance. */}
+                <use href="#footballIcon" transform="scale(0.09)" />
               </g>
             </g>
 
@@ -683,7 +700,7 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
                       filter="url(#goalCamTextGlow)"
                       opacity="0.9"
                     >
-                      GOAL
+                      {uiText(lang, 'goalWord')}
                     </text>
                     <text
                       ref={setRef('goalCamWord')}
@@ -699,7 +716,7 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
                       fontWeight="900"
                       letterSpacing="1.26"
                     >
-                      GOAL
+                      {uiText(lang, 'goalWord')}
                     </text>
                   </g>
                 </g>
@@ -721,7 +738,7 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
           >
             <img
               src={CLOSEUP_ART[closeupArt].src}
-              alt={CLOSEUP_ART[closeupArt].alt}
+              alt={eventText(lang, { key: CLOSEUP_ART[closeupArt].altKey })}
               className={
                 'result-cam-illustration' +
                 (tooltip?.side === 'away' && !UPRIGHT_ART.has(closeupArt) ? ' is-away' : '')
@@ -733,16 +750,16 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
         {/* Penalty shootout: team names on both sides, score in the middle,
             five kick slots per round with empty circles for kicks not yet taken. */}
         {shootout && (
-          <div className="shootout-board" role="status" aria-label="点球大战比分">
+          <div className="shootout-board" role="status" aria-label={uiText(lang, 'shootoutScore')}>
             <div className="shootout-side is-home">
               <span className="shootout-team">
-                {tracker.team1 || 'Home'}
+                {tracker.team1 || uiText(lang, 'home')}
               </span>
               <div className="shootout-rounds">{renderShootoutRounds(shootout.home)}</div>
             </div>
             <div
               className="shootout-score"
-              aria-label={`${shootoutGoals(shootout.home)} 比 ${shootoutGoals(shootout.away)}`}
+              aria-label={`${shootoutGoals(shootout.home)}-${shootoutGoals(shootout.away)}`}
             >
               <span className="shootout-goals">{shootoutGoals(shootout.home)}</span>
               <span className="shootout-dash">-</span>
@@ -751,7 +768,7 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
             <div className="shootout-side is-away">
               <div className="shootout-rounds">{renderShootoutRounds(shootout.away)}</div>
               <span className="shootout-team">
-                {tracker.team2 || 'Away'}
+                {tracker.team2 || uiText(lang, 'away')}
               </span>
             </div>
           </div>
@@ -800,6 +817,7 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
             key={`${state.breakStats.kind}:${state.breakStats.t}`}
             tracker={tracker}
             state={state}
+            lang={lang}
             data={state.breakStats}
           />
         )}
@@ -813,7 +831,7 @@ export default function FieldView({ tracker, state, notice, staticView }: FieldV
         )}
 
         {/* 底部比分 banner 在半场/全场统计期间保持显示（统计卡片之上） */}
-        <FieldScoreboard tracker={tracker} state={state} />
+        <FieldScoreboard tracker={tracker} state={state} lang={lang} />
       </div>
     </div>
   );

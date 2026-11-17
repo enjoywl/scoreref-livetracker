@@ -2,12 +2,14 @@ import { Fragment, useRef, useEffect, useMemo, useState } from 'react';
 import type { LiveTracker, ProcessedEvent } from '~/engine/LiveTracker';
 import { formatClock } from '~/lib/time';
 import TimelineEventTooltip from './TimelineEventTooltip';
+import type { Lang } from '~/i18n/translations';
 
 interface TimelineProps {
   events: ProcessedEvent[];
   totalMs: number;
   t: number;
   tracker: LiveTracker;
+  lang: Lang;
 }
 
 /** Pick a ruler interval that keeps the number of labels small at any length. */
@@ -27,7 +29,7 @@ function eventSide(ev: ProcessedEvent): 'home' | 'away' | 'neutral' {
   return 'neutral';
 }
 
-export default function Timeline({ events, totalMs, t, tracker }: TimelineProps) {
+export default function Timeline({ events, totalMs, t, tracker, lang }: TimelineProps) {
   const outerRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
@@ -141,7 +143,7 @@ export default function Timeline({ events, totalMs, t, tracker }: TimelineProps)
           );
         })}
 
-        <TimelineEventTooltip ev={hovered?.ev ?? null} leftFrac={hovered?.left ?? 0} tracker={tracker} />
+        <TimelineEventTooltip ev={hovered?.ev ?? null} leftFrac={hovered?.left ?? 0} tracker={tracker} lang={lang} />
 
         <div className="tl-cursor" ref={cursorRef}>
           <span className="tl-cursor-line" />

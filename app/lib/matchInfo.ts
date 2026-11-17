@@ -74,6 +74,7 @@ interface ApiEnvelope {
 export async function fetchMatchInfo(
   matchId: string | undefined,
   signal?: AbortSignal,
+  lang?: string,
 ): Promise<MatchInfoResult> {
   if (!matchId) return { kind: 'not-found' };
 
@@ -88,7 +89,12 @@ export async function fetchMatchInfo(
       `${API_BASE}/v2/api/soccer/match/${encodeURIComponent(matchId)}`,
       {
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        // The parent API resolves team / competition names from Accept-Language;
+        // without it the embed shows whichever language the source defaults to.
+        headers: {
+          Accept: 'application/json',
+          ...(lang ? { 'Accept-Language': lang } : {}),
+        },
         signal: controller.signal,
       },
     );

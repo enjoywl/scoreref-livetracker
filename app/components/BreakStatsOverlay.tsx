@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type TouchEve
 import type { LiveTracker, MatchState } from '~/engine/LiveTracker';
 import { buildBreakSlides, computeBreakStats, type BreakRow } from '~/lib/breakStats';
 import EntityImage from './EntityImage';
+import { uiText, type Lang } from '~/i18n/translations';
 
 interface BreakStatsOverlayProps {
   tracker: LiveTracker;
   state: MatchState;
+  lang: Lang;
   data: NonNullable<MatchState['breakStats']>;
 }
 
@@ -37,7 +39,7 @@ function StatsRow({ row }: { row: BreakRow }) {
   );
 }
 
-export default function BreakStatsOverlay({ tracker, state, data }: BreakStatsOverlayProps) {
+export default function BreakStatsOverlay({ tracker, state, lang, data }: BreakStatsOverlayProps) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [cycle, setCycle] = useState(0);
@@ -47,7 +49,7 @@ export default function BreakStatsOverlay({ tracker, state, data }: BreakStatsOv
     () => computeBreakStats(tracker.events, data.cutoffT, data.feed),
     [tracker.events, state.t, data.cutoffT, data.feed],
   );
-  const slides = useMemo(() => buildBreakSlides(stats), [stats]);
+  const slides = useMemo(() => buildBreakSlides(stats, lang), [stats, lang]);
 
   useEffect(() => {
     if (index >= slides.length) setIndex(0);
@@ -92,8 +94,8 @@ export default function BreakStatsOverlay({ tracker, state, data }: BreakStatsOv
     setPaused(false);
   };
 
-  const homeName = tracker.team1 || 'Home';
-  const awayName = tracker.team2 || 'Away';
+  const homeName = tracker.team1 || uiText(lang, 'home');
+  const awayName = tracker.team2 || uiText(lang, 'away');
   const homeColor = tracker.team1Color || 'var(--home)';
   const awayColor = tracker.team2Color || 'var(--away)';
   const slide = slides[index] ?? null;
@@ -106,7 +108,7 @@ export default function BreakStatsOverlay({ tracker, state, data }: BreakStatsOv
     <div
       className="break-stats"
       role="region"
-      aria-label={data.et ? '加时中场统计' : data.kind === 'half' ? '半场统计' : '全场统计'}
+      aria-label={data.et ? uiText(lang, 'extraTimeHalfTime') : uiText(lang, data.kind === 'half' ? 'halfTime' : 'fullTime')}
       data-break={data.kind}
     >
       <div
@@ -121,7 +123,7 @@ export default function BreakStatsOverlay({ tracker, state, data }: BreakStatsOv
         <div className={'break-stats-card' + (slide?.key === 'score' ? ' is-score-slide' : '')}>
           <header className="bs-head">
             <span className="bs-kicker">
-              {data.et ? 'ET HALF TIME' : data.kind === 'half' ? 'HALF TIME' : 'FULL TIME'}
+              {data.et ? uiText(lang, 'extraTimeHalfTime') : uiText(lang, data.kind === 'half' ? 'halfTime' : 'fullTime')}
             </span>
             <div className="bs-scoreline">
               <div className="bs-team is-home">
@@ -167,17 +169,17 @@ export default function BreakStatsOverlay({ tracker, state, data }: BreakStatsOv
               </div>
             </div>
           ) : slide ? null : (
-            <div className="bs-empty">统计暂不可用</div>
+            <div className="bs-empty">{uiText(lang, 'statsUnavailable')}</div>
           )}
 
           {slides.length > 1 && (
-            <div className="bs-dots" aria-label="统计页">
+            <div className="bs-dots" aria-label={uiText(lang, 'statsPages')}>
               {slides.map((item, i) => (
                 <button
                   key={item.key}
                   type="button"
                   className={'bs-dot' + (i === index ? ' is-active' : '')}
-                  aria-label={`${item.title}${i === index ? '（当前）' : ''}`}
+                  aria-label={`${item.title}${i === index ? ` (${uiText(lang, 'current')})` : ''}`}
                   aria-current={i === index ? 'true' : undefined}
                   onClick={() => go(i)}
                 />
@@ -188,10 +190,10 @@ export default function BreakStatsOverlay({ tracker, state, data }: BreakStatsOv
 
         {slides.length > 1 && (
           <>
-            <button type="button" className="bs-nav is-prev" aria-label="上一页" onClick={() => go(index - 1)}>
+            <button type="button" className="bs-nav is-prev" aria-label={uiText(lang, 'previousPage')} onClick={() => go(index - 1)}>
               ‹
             </button>
-            <button type="button" className="bs-nav is-next" aria-label="下一页" onClick={() => go(index + 1)}>
+            <button type="button" className="bs-nav is-next" aria-label={uiText(lang, 'nextPage')} onClick={() => go(index + 1)}>
               ›
             </button>
           </>

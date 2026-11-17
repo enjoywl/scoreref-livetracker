@@ -2043,3 +2043,13 @@ html.page-hidden .shadow-pulse2,
   .ed-info-title { font-size: 13px; }
   .ed-hint { display: none; }
 }
+
+/* Arabic embed: keep the pitch/scoreboard geometry LTR (home stays on the
+   left, matching the field animation); Arabic runs still shape RTL via bidi. */
+html[dir="rtl"] .app,
+html[dir="rtl"] .site-main,
+html[dir="rtl"] .field-scene,
+html[dir="rtl"] .field-wrap {
+  direction: ltr;
+}
+
