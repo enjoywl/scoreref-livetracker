@@ -477,6 +477,12 @@ export class LiveTracker {
    *  必须按球队分别记账，不能指望单条消息能拼出完整比分。 */
   _scoreHome: string;
   _scoreAway: string;
+  /** 各队比分最近一次被消息里的比分字段改动的时间（performance.now）。
+   *  进球 VC 和比分字段是两条消息，且顺序不固定：比分先到说明这条进球已经计分，
+   *  进球 VC 先到则记分牌还停在上一球，需要乐观 +1（见 _applyGoalScore）。 */
+  _lastScoreSideAt: { home: number; away: number };
+  /** 最近一条实时消息携带的服务端 matchTimeMs：用于识别晚到的过期快照。 */
+  _lastLiveMatchMs: number;
   minute: string;
   matchMinute: number;
   matchSecond: number;
@@ -583,6 +589,8 @@ export class LiveTracker {
     this.score = '0-0';
     this._scoreHome = '0';
     this._scoreAway = '0';
+    this._lastScoreSideAt = { home: 0, away: 0 };
+    this._lastLiveMatchMs = 0;
     this.minute = "0'";
     this.matchMinute = 0;
     this.matchSecond = 0;
@@ -633,25 +641,38 @@ export class LiveTracker {
    *    因此主/客分开记账，只更新消息里实际出现的那一侧；
    *  - SC 是"当前比分"而不是增量，比分回滚（进球被吹）也能自然生效。 */
   _applyScoreFields(raw: RawEvent): string {
+    const prevHome = this._scoreHome;
+    const prevAway = this._scoreAway;
+    let hasScore = false;
     const ss = firstNonEmpty(raw.SS, raw.SC, raw.ss, raw.sc);
     if (ss) {
-      const parts = ss.split(/[-:]/).map((p) => p.trim());
+      // SS 可能是复合串：逗号分隔时最后一段才是当前比分，`^` 之后是附注。
+      // 与 1xbet 动画的 applySS 保持一致，避免整串解析失败后退回可能过期的 SC。
+      const seg = ss.split(',').filter((p) => p.trim()).pop() ?? '';
+      const parts = seg.split('^')[0].split(/[-:]/).map((p) => p.trim());
       if (parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
         this._scoreHome = parts[0];
         this._scoreAway = parts[1];
-        return `${parts[0]}-${parts[1]}`;
+        hasScore = true;
       }
     }
-    let changed = false;
-    if (Array.isArray(raw.TeamKits)) {
+    if (!hasScore && Array.isArray(raw.TeamKits)) {
       const [homeKit, awayKit] = raw.TeamKits;
       // 兼容 SC 以字符串或数字形式出现
       const home = String(homeKit?.SC ?? '').trim();
       const away = String(awayKit?.SC ?? '').trim();
-      if (/^\d+$/.test(home)) { this._scoreHome = home; changed = true; }
-      if (/^\d+$/.test(away)) { this._scoreAway = away; changed = true; }
+      // 快照的 TeamKits 是按数组下标合并的，SC 可能停留在上一球
+      // （实测 15672338 快照 SS=1-1 而 TeamKits.SC=0/1）。SS 丢失时不能拿这种
+      // 过期 SC 把比分往回拉：快照 SC 只允许抬高，实时增量里的 SC 按绝对值处理。
+      const snapshot = raw.snapshot === 'true';
+      const accept = (cur: string, next: string) => !snapshot || Number(next) > Number(cur);
+      if (/^\d+$/.test(home) && accept(this._scoreHome, home)) { this._scoreHome = home; hasScore = true; }
+      if (/^\d+$/.test(away) && accept(this._scoreAway, away)) { this._scoreAway = away; hasScore = true; }
     }
-    return changed ? `${this._scoreHome}-${this._scoreAway}` : '';
+    const now = performance.now();
+    if (this._scoreHome !== prevHome) this._lastScoreSideAt.home = now;
+    if (this._scoreAway !== prevAway) this._lastScoreSideAt.away = now;
+    return hasScore ? `${this._scoreHome}-${this._scoreAway}` : '';
   }
 
   /** 合并 TeamKits 里的累计统计。S1/S2 偶尔是 "3,3,0"（ALL/90min/ET 三个口径），
@@ -836,6 +857,18 @@ export class LiveTracker {
 
   /** Live 模式：零延迟同步处理 */
   _addEventLive(rawEvent: RawEvent): void {
+    // 后端合并器可能先推实时增量、后补一条更旧的快照（README 要求客户端忽略
+    // 晚到的过期 snapshot=true）。旧快照里的 SS/SC/VC 会把比分和动画拉回上一球，
+    // 直接丢弃；订阅时的首条快照没有更晚的实时事件作参照，不受影响。
+    const snapMsg = rawEvent.snapshot === 'true';
+    const msgMs = Number(rawEvent.matchTimeMs);
+    const hasMsgMs = Number.isFinite(msgMs) && msgMs > 0;
+    if (snapMsg && hasMsgMs && this._lastLiveMatchMs > 0 &&
+        msgMs < this._lastLiveMatchMs - LiveTracker.STALE_SNAPSHOT_MS) {
+      return;
+    }
+    if (!snapMsg && hasMsgMs) this._lastLiveMatchMs = msgMs;
+
     // 用单调递增序号作时间戳，仅用于排序
     const seq = this.events.length;
     // _addOne 会合并本条消息的比分字段；增量比分消息经常没有 VC（不会生成事件），
@@ -937,6 +970,33 @@ export class LiveTracker {
     this._notify();
   }
 
+  /** 事件 fire 时刷新比分。
+   *
+   *  正常情况下随进球一起到达的 SS/SC 已经在 _addOne 里写进记分牌；但 feed 的
+   *  进球 VC 和比分字段是两条 STOMP 消息，比分字段可能晚到几十毫秒到几秒
+   *  （15672338 主队进球的反馈就是动画开播时记分牌仍显示 0-0，SS 到达后才变 1-0）。
+   *  这种情况先按进球方乐观 +1，让进球动画和记分牌一致；随后到达的 SS/SC 是
+   *  绝对值，会覆盖修正（包括进球被吹/改判）。
+   *
+   *  防重复：比分字段若在本次进球爆发里先到（该队比分刚刚变过），就不能再加。 */
+  _applyGoalScore(ev: ProcessedEvent): void {
+    if (ev.ss) this.score = ev.ss;
+    // 只在 live 下乐观计分：replay 的 _scoreHome/_scoreAway 在整批加载时就已到最终值，
+    // 不能拿来逐事件累加；回放比分仍按事件里的 ss 重建。
+    const team = ev.team === 'home' || ev.team === 'away' ? ev.team : null;
+    if (this._mode !== 'live' || ev.info.cat !== 'GOAL' || !team) return;
+    if (performance.now() - this._lastScoreSideAt[team] <= LiveTracker.GOAL_SCORE_SETTLE_MS) return;
+    // 注意不能因为 ev.ss 存在就跳过：进球消息可能只带另一侧（或过期）的 SC，
+    // 拼出的完整比分仍是上一球的值，这种情况同样要按进球方 +1。
+    const prev = team === 'home' ? this._scoreHome : this._scoreAway;
+    const next = String((parseInt(prev, 10) || 0) + 1);
+    if (team === 'home') this._scoreHome = next;
+    else this._scoreAway = next;
+    this.score = `${this._scoreHome}-${this._scoreAway}`;
+    this._lastScoreSideAt[team] = performance.now();
+    ev.ss = this.score;
+  }
+
   /** Live 模式：直接 fire，不走 pendingAnims 队列 */
   _fireLive(ev: ProcessedEvent): void {
     // 新事件到来：上一个还在等 XY 的任意球动画作废（迟到播放会压住当前事件）
@@ -955,7 +1015,7 @@ export class LiveTracker {
     else if (ev.pg) this.currentPG = ev.pg;
     this._applyShootoutEvent(ev);
     this.activeTooltip = null;
-    if (ev.ss) this.score = ev.ss;
+    this._applyGoalScore(ev);
     // 时钟已由 _addEventLive 开头的 _syncClockRaw 统一处理（服务端 matchTimeMs 优先，
     // 兼容 1xbet ServerTime/TU）。这里不再调用 _syncClock，避免旧锚点覆盖服务端时钟。
     if (vcBase(ev.vc) === 1015) this.statusText = 'HALF TIME';
@@ -1227,6 +1287,8 @@ export class LiveTracker {
     this.score = '0-0';
     this._scoreHome = '0';
     this._scoreAway = '0';
+    this._lastScoreSideAt = { home: 0, away: 0 };
+    this._lastLiveMatchMs = 0;
     this.minute = "0'";
     this.matchMinute = 0;
     this.matchSecond = 0;
@@ -1570,8 +1632,15 @@ export class LiveTracker {
     if (meta.score !== undefined) {
       this.score = meta.score;
       const [home, away] = meta.score.split('-');
-      if (home !== undefined) this._scoreHome = home.trim();
-      if (away !== undefined) this._scoreAway = away.trim();
+      const now = performance.now();
+      if (home !== undefined && home.trim() !== this._scoreHome) {
+        this._scoreHome = home.trim();
+        this._lastScoreSideAt.home = now;
+      }
+      if (away !== undefined && away.trim() !== this._scoreAway) {
+        this._scoreAway = away.trim();
+        this._lastScoreSideAt.away = now;
+      }
     }
 
     if (typeof meta.matchMinute === 'number' && Number.isFinite(meta.matchMinute)) {
@@ -1934,7 +2003,7 @@ export class LiveTracker {
     else if (ev.pg) this.currentPG = ev.pg;
     this._applyShootoutEvent(ev);
     this.activeTooltip = null;
-    if (ev.ss) this.score = ev.ss;
+    this._applyGoalScore(ev);
     this._syncClock(ev);
     if (vcBase(ev.vc) === 1015) this.statusText = 'HALF TIME';
     if (vcBase(ev.vc) === 1017) this.statusText = 'FULL TIME';
@@ -2007,6 +2076,13 @@ export class LiveTracker {
   static XY_BREAK_AFTER = 3;
   /** 熔断时长(ms)：期间该类定位球不再等待，直接按默认站位播放 */
   static XY_BREAK_MS = 120_000;
+  /** 进球 VC 与比分字段（SS / TeamKits.SC）分两条消息到达时，两者通常在同一爆发内、
+   *  间隔几毫秒（实测 SC → VC → SS 约 1ms）。若该队比分在这个窗口内刚被比分字段改过，
+   *  说明这条进球已经计分，不能再乐观 +1；否则进球动画会配上一球的比分。 */
+  static GOAL_SCORE_SETTLE_MS = 1000;
+  /** 快照的 matchTimeMs 落后最近实时消息超过该值时视为过期快照，整条忽略。
+   *  后端 README 明确要求客户端忽略晚到的旧 snapshot=true。 */
+  static STALE_SNAPSHOT_MS = 1000;
 
   /** 高频运动事件（进攻 / 危险进攻 / 控球）：tooltip 不显示分钟时间 */
   static isMotionEvent(vc: number): boolean {
