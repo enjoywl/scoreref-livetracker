@@ -1,7 +1,7 @@
 # 纯静态 SPA 镜像：node 构建 -> nginx 托管。
 # Cloudflare Workers 的 SSR 部署不走这个 Dockerfile（用 `npm run deploy`）。
-ARG NODE_IMAGE=tkzbfnwfvyltkd.xuanyuan.run/library/node:20-alpine
-ARG NGINX_IMAGE=tkzbfnwfvyltkd.xuanyuan.run/library/nginx:1.27-alpine
+ARG NODE_IMAGE=i74m5j3afnrhyr98k0.xuanyuan.run/library/node:20-alpine
+ARG NGINX_IMAGE=i74m5j3afnrhyr98k0.xuanyuan.run/library/nginx:1.27-alpine
 
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
