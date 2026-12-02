@@ -483,6 +483,9 @@ export class LiveTracker {
   _lastScoreSideAt: { home: number; away: number };
   /** 最近一条实时消息携带的服务端 matchTimeMs：用于识别晚到的过期快照。 */
   _lastLiveMatchMs: number;
+  /** 最近一条消息的服务端时钟（matchTimeMs）与走表状态：判断终场类事件是否误报。 */
+  _lastServiceClockMs: number;
+  _lastServiceRunning: boolean | null;
   minute: string;
   matchMinute: number;
   matchSecond: number;
@@ -591,6 +594,8 @@ export class LiveTracker {
     this._scoreAway = '0';
     this._lastScoreSideAt = { home: 0, away: 0 };
     this._lastLiveMatchMs = 0;
+    this._lastServiceClockMs = 0;
+    this._lastServiceRunning = null;
     this.minute = "0'";
     this.matchMinute = 0;
     this.matchSecond = 0;
@@ -1018,25 +1023,29 @@ export class LiveTracker {
     this._applyGoalScore(ev);
     // 时钟已由 _addEventLive 开头的 _syncClockRaw 统一处理（服务端 matchTimeMs 优先，
     // 兼容 1xbet ServerTime/TU）。这里不再调用 _syncClock，避免旧锚点覆盖服务端时钟。
-    if (vcBase(ev.vc) === 1015) this.statusText = 'HALF TIME';
-    if (vcBase(ev.vc) === 1017) this.statusText = 'FULL TIME';
-    if (vcBase(ev.vc) === 1016) this.statusText = '2ND HALF';
-    // VC=2000 是终场控制事件：快照最后一条常是它而不是 1017
-    if (vcBase(ev.vc) === 2000) this.statusText = 'FULL TIME';
+    const vcCode = vcBase(ev.vc);
+    // 1xbet 对没有动画数据的比赛会反复推送裸 VC=2000（"比赛结束"占位，不带
+    // TM/TS）；服务端时钟明确仍在走表且读数远离阶段末时这是误报，不能停表。
+    const spuriousEnd = this._isSpuriousPeriodEnd(vcCode, ev);
+    if (vcCode === 1016) this.statusText = '2ND HALF';
+    else if (!spuriousEnd && (vcCode === 1015 || vcCode === 1017 || vcCode === 2000)) {
+      this.statusText = vcCode === 1015 ? 'HALF TIME' : 'FULL TIME';
+    }
     // 中场/终场事件本身必须停表：服务端 clockRunning 若滞后（终场后仍为 true），
     // 也不能让时钟继续走过 90 分钟
-    const vcCode = vcBase(ev.vc);
     // 1019/1021 = 加时中场 / 加时结束：与中场、终场一样必须停表
-    if (LiveTracker.PERIOD_END_CODES.has(vcCode)) {
+    if (!spuriousEnd && LiveTracker.PERIOD_END_CODES.has(vcCode)) {
       this._setTimerRunning(false);
       this._freezeClockAtPeriodEnd(ev);
     }
     // 休息阶段统计遮罩：半场/全场进入，重新开球或点球大战时退出。
     // 事件统计在进入时冻结 cutoff，feed 统计仍可在遮罩打开期间继续更新。
     // 加时中场(1019)与常规半场一样弹出统计遮罩, 加时下半场开球(1020)再退出
-    if (vcCode === 1015 || vcCode === 1019) this._setBreak('half', ev);
-    else if (vcCode === 1017 || vcCode === 2000) this._setBreak('full', ev);
-    else if (LiveTracker.PERIOD_START_CODES.has(vcCode) || vcCode === 1022) this._clearBreak();
+    if (!spuriousEnd) {
+      if (vcCode === 1015 || vcCode === 1019) this._setBreak('half', ev);
+      else if (vcCode === 1017 || vcCode === 2000) this._setBreak('full', ev);
+      else if (LiveTracker.PERIOD_START_CODES.has(vcCode) || vcCode === 1022) this._clearBreak();
+    }
     // 只有定位球需要等位置帧：扇形/光点必须画在事件点上。
     // 进攻/危险进攻/控球的卡片本来就跟着球移动、色块只按球队方向绘制，
     // 等 XY 只会让"整场没有位置数据"的比赛每个事件白闪 150ms，因此不再等待。
@@ -1289,6 +1298,8 @@ export class LiveTracker {
     this._scoreAway = '0';
     this._lastScoreSideAt = { home: 0, away: 0 };
     this._lastLiveMatchMs = 0;
+    this._lastServiceClockMs = 0;
+    this._lastServiceRunning = null;
     this.minute = "0'";
     this.matchMinute = 0;
     this.matchSecond = 0;
@@ -1382,6 +1393,9 @@ export class LiveTracker {
     const serviceRunning = serviceRunningRaw === undefined || serviceRunningRaw === ''
       ? null
       : serviceRunningRaw === 'true' || serviceRunningRaw === '1';
+    // 记录服务端时钟状态：_fireLive 判断终场类事件是否为误报时使用
+    this._lastServiceClockMs = serviceClockMs;
+    if (serviceRunning !== null) this._lastServiceRunning = serviceRunning;
     // 中场/终场停表后，服务端仍可能上报继续走动的 matchTimeMs（例如中场显示 46:06，
     // 与事件 TM=45 不一致）。此时冻结在事件时间，直到开球/下半场/加时开球事件，
     // 或服务端明确恢复走表，才重新接受服务端时钟。
@@ -1464,6 +1478,32 @@ export class LiveTracker {
   }
 
   /**
+   * 终场类事件是否与时钟状态矛盾（1xbet 误报）。
+   *
+   * 没有动画数据的比赛，上游会每隔几分钟重发一条裸 VC=2000（只有 VC，不带
+   * TM/TS/TT/TU）；ws-service 会用赛事文档的阶段开始时间兜底算出正确的
+   * matchTimeMs 并标记 clockRunning=true。这种“终场”不能停表，否则时钟会被
+   * 冻结到兜底的 90:00（订阅快照最后一条恰好是 2000 时，打开页面就中招）。
+   *
+   * 判定为真终场/中场：服务端也停表，或服务端读数已到本阶段上限附近，
+   * 或事件自带 TM 且已达到本阶段上限（真终场事件通常带 TM/TS，服务端可能滞后）。
+   */
+  _isSpuriousPeriodEnd(vcCode: number, ev: ProcessedEvent): boolean {
+    if (!LiveTracker.PERIOD_END_CODES.has(vcCode)) return false;
+    if (this._lastServiceRunning !== true) return false;
+    if (!(this._lastServiceClockMs > 0)) return false;
+    const minuteCap = vcCode === 1015 ? 45
+      : vcCode === 1019 ? 105
+      : vcCode === 1021 ? 120
+      : this._extraTimePhase ? 120 : 90;
+    const tm = parseInt(String(ev.tm ?? ''), 10);
+    if (Number.isFinite(tm) && tm >= minuteCap) return false;
+    // 阶段上限前 1 分钟内也按真终场处理，避免服务端锚点略慢时漏冻结
+    if (this._lastServiceClockMs >= (minuteCap - 1) * 60000) return false;
+    return true;
+  }
+
+  /**
    * 半场/终场：用事件自带的 TM/TS 冻结横幅时钟。服务端在中场停表期间可能仍按
    * 45+补时上报 matchTimeMs（例如 46:06），与事件/ tooltip 的 45' 不一致；
    * 这里以事件时间为准，并锁住后续服务端锚点，直到下一阶段开球。
@@ -1473,6 +1513,12 @@ export class LiveTracker {
     const base = vcBase(ev.vc);
     const tm = parseInt(String(ev.tm ?? ''), 10);
     const ts = parseInt(String(ev.ts ?? ''), 10);
+    // 裸 VC=2000（无 TM/TS）且服务端已给出停表读数时保留该读数；
+    // 兜底的 90:00 只用于完全没有时钟信息的场景。
+    if (base === 2000 && !Number.isFinite(tm) && !Number.isFinite(ts) && this._lastServiceClockMs > 0) {
+      this._updateClockDisplay();
+      return;
+    }
     // 本阶段终场读数上限：常规 45/90，加时 105/120。
     // 是否加时以显式加时阶段为准（_extraTimePhase），不能用 _extraTime 顶替：
     // 常规比赛补时也会把 TM 推过 90，那样终场会兜底成 120:00（20739958）。
