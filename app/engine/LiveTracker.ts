@@ -1004,6 +1004,11 @@ export class LiveTracker {
 
   /** Live 模式：直接 fire，不走 pendingAnims 队列 */
   _fireLive(ev: ProcessedEvent): void {
+    const vcCode = vcBase(ev.vc);
+    // 1xbet 对没有动画数据的比赛会反复推送裸 VC=2000（"比赛结束"占位，不带
+    // TM/TS）；服务端时钟明确仍在走表且读数远离阶段末时这是误报：时钟已由
+    // _syncClockRaw 正常处理，这里直接忽略该事件（不改状态/不弹卡片/不停表）。
+    if (this._isSpuriousPeriodEnd(vcCode, ev)) return;
     // 新事件到来：上一个还在等 XY 的任意球动画作废（迟到播放会压住当前事件）
     this._cancelPendingXyAnim();
     const isAttackOrDA = LiveTracker.DA_CODES.has(vcBase(ev.vc)) || LiveTracker.ATTACK_CODES.has(vcBase(ev.vc));
@@ -1016,36 +1021,30 @@ export class LiveTracker {
       this.trailQ = [];
     }
     this.currentVC = ev;
-    if (vcBase(ev.vc) === 1357) this.currentPG = '';
+    if (vcCode === 1357) this.currentPG = '';
     else if (ev.pg) this.currentPG = ev.pg;
     this._applyShootoutEvent(ev);
     this.activeTooltip = null;
     this._applyGoalScore(ev);
     // 时钟已由 _addEventLive 开头的 _syncClockRaw 统一处理（服务端 matchTimeMs 优先，
     // 兼容 1xbet ServerTime/TU）。这里不再调用 _syncClock，避免旧锚点覆盖服务端时钟。
-    const vcCode = vcBase(ev.vc);
-    // 1xbet 对没有动画数据的比赛会反复推送裸 VC=2000（"比赛结束"占位，不带
-    // TM/TS）；服务端时钟明确仍在走表且读数远离阶段末时这是误报，不能停表。
-    const spuriousEnd = this._isSpuriousPeriodEnd(vcCode, ev);
     if (vcCode === 1016) this.statusText = '2ND HALF';
-    else if (!spuriousEnd && (vcCode === 1015 || vcCode === 1017 || vcCode === 2000)) {
+    else if (vcCode === 1015 || vcCode === 1017 || vcCode === 2000) {
       this.statusText = vcCode === 1015 ? 'HALF TIME' : 'FULL TIME';
     }
     // 中场/终场事件本身必须停表：服务端 clockRunning 若滞后（终场后仍为 true），
     // 也不能让时钟继续走过 90 分钟
     // 1019/1021 = 加时中场 / 加时结束：与中场、终场一样必须停表
-    if (!spuriousEnd && LiveTracker.PERIOD_END_CODES.has(vcCode)) {
+    if (LiveTracker.PERIOD_END_CODES.has(vcCode)) {
       this._setTimerRunning(false);
       this._freezeClockAtPeriodEnd(ev);
     }
     // 休息阶段统计遮罩：半场/全场进入，重新开球或点球大战时退出。
     // 事件统计在进入时冻结 cutoff，feed 统计仍可在遮罩打开期间继续更新。
     // 加时中场(1019)与常规半场一样弹出统计遮罩, 加时下半场开球(1020)再退出
-    if (!spuriousEnd) {
-      if (vcCode === 1015 || vcCode === 1019) this._setBreak('half', ev);
-      else if (vcCode === 1017 || vcCode === 2000) this._setBreak('full', ev);
-      else if (LiveTracker.PERIOD_START_CODES.has(vcCode) || vcCode === 1022) this._clearBreak();
-    }
+    if (vcCode === 1015 || vcCode === 1019) this._setBreak('half', ev);
+    else if (vcCode === 1017 || vcCode === 2000) this._setBreak('full', ev);
+    else if (LiveTracker.PERIOD_START_CODES.has(vcCode) || vcCode === 1022) this._clearBreak();
     // 只有定位球需要等位置帧：扇形/光点必须画在事件点上。
     // 进攻/危险进攻/控球的卡片本来就跟着球移动、色块只按球队方向绘制，
     // 等 XY 只会让"整场没有位置数据"的比赛每个事件白闪 150ms，因此不再等待。
